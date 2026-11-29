@@ -147,7 +147,6 @@
     padding:2px 4px 6px;
     scroll-snap-type:x proximity;
   }
-  .hourly[hidden]{display:none;}
   .hourly-item{
     flex:none;min-width:68px;
     display:flex;flex-direction:column;align-items:center;gap:7px;
@@ -157,7 +156,14 @@
   .hr-icon{width:36px;height:36px;}
   .hr-temp{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;}
 
-  .weather.hidden, .weather.loading .weather-loaded{display:none;}
+  .weather-pages{width:100%;}
+  .weather-page{
+    display:flex;align-items:center;gap:inherit;width:100%;
+    transition:opacity 0.3s ease;
+  }
+  .weather-page[hidden]{display:none;}
+
+  .weather.hidden, .weather.loading .weather-pages{display:none;}
   .weather:not(.loading) .weather-status{display:none;}
   .weather-status{font-size:21px;color:var(--fg-dim);}
   .weather.loading .weather-status{animation:statusPulse 1.4s ease-in-out infinite;}
@@ -255,22 +261,26 @@
   <div class="weather loading" id="weather">
     <div class="weather-status" id="weatherStatus">Finding your weather…</div>
 
-    <div class="weather-loaded" style="display:flex;align-items:center;gap:inherit;width:100%;">
-      <div class="weather-icon" id="weatherIcon"></div>
-      <div class="weather-main">
-        <div class="temp" id="temp">--°</div>
-        <div class="condition" id="condition">—</div>
-        <div class="place" id="place">—</div>
-        <div class="aqi-pill" id="aqiPill" hidden></div>
+    <div class="weather-pages">
+      <div class="weather-page" id="pageCurrent">
+        <div class="weather-icon" id="weatherIcon"></div>
+        <div class="weather-main">
+          <div class="temp" id="temp">--°</div>
+          <div class="condition" id="condition">—</div>
+          <div class="place" id="place">—</div>
+          <div class="aqi-pill" id="aqiPill" hidden></div>
+        </div>
+        <div class="weather-extra">
+          <div id="feelsLike">Feels like --°</div>
+          <div id="hiLo">H: --°  L: --°</div>
+        </div>
       </div>
-      <div class="weather-extra">
-        <div id="feelsLike">Feels like --°</div>
-        <div id="hiLo">H: --°  L: --°</div>
+
+      <div class="weather-page" id="pageHourly" hidden>
+        <div class="hourly" id="hourly"></div>
       </div>
     </div>
   </div>
-
-  <div class="hourly" id="hourly" hidden></div>
 </div>
 
 <div class="overlay" id="overlay">
@@ -473,8 +483,7 @@
   }
 
   function renderHourlyItems(items){
-    if(!items || !items.length){ hourlyEl.hidden = true; hourlyEl.innerHTML = ""; return; }
-    hourlyEl.hidden = false;
+    if(!items || !items.length){ hourlyEl.innerHTML = ""; return; }
     hourlyEl.innerHTML = items.map(function(it){
       return '<div class="hourly-item"><div class="hr-time">' + hourLabel(it.time) + '</div>' +
         '<div class="hr-icon">' + iconForCode(it.code, it.isNight) + '</div>' +
@@ -750,10 +759,31 @@
       });
   });
 
+  // ---------------- current / hourly panel switching ----------------
+  var pageCurrent = document.getElementById("pageCurrent");
+  var pageHourly = document.getElementById("pageHourly");
+  var showingHourly = false;
+
+  function swapWeatherPage(){
+    if(weatherEl.classList.contains("loading")) return;
+    if(!showingHourly && hourlyEl.children.length === 0) return; // nothing to switch to yet
+
+    var from = showingHourly ? pageHourly : pageCurrent;
+    var to = showingHourly ? pageCurrent : pageHourly;
+    from.style.opacity = "0";
+    setTimeout(function(){
+      from.hidden = true;
+      to.hidden = false;
+      requestAnimationFrame(function(){ to.style.opacity = "1"; });
+    }, 300);
+    showingHourly = !showingHourly;
+  }
+
   // ---------------- boot ----------------
   tickClock();
   setInterval(tickClock, 1000 * 15);
   initWeather();
+  setInterval(swapWeatherPage, 8000);
   setInterval(function(){
     if(state.location) fetchWeather(state.location, { silent: true });
   }, 1000 * 60 * 15);
