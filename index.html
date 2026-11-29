@@ -141,27 +141,29 @@
   .aqi-pill[hidden]{display:none;}
 
   .hourly{
-    display:flex;gap:clamp(14px,2vw,22px);
-    max-width:min(94vw,720px);
+    display:flex;gap:clamp(20px,3vw,34px);
+    max-width:min(90vw,860px);
     overflow-x:auto;
     padding:2px 4px 6px;
     scroll-snap-type:x proximity;
   }
   .hourly-item{
-    flex:none;min-width:68px;
-    display:flex;flex-direction:column;align-items:center;gap:7px;
+    flex:none;min-width:92px;
+    display:flex;flex-direction:column;align-items:center;gap:10px;
     scroll-snap-align:start;
   }
-  .hr-time{font-size:15px;font-weight:600;color:var(--fg-dim);}
-  .hr-icon{width:36px;height:36px;}
-  .hr-temp{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;}
+  .hr-time{font-size:clamp(17px,2.1vw,21px);font-weight:700;color:var(--fg-dim);}
+  .hr-icon{width:clamp(48px,6.4vw,66px);height:clamp(48px,6.4vw,66px);}
+  .hr-temp{font-size:clamp(26px,3.4vw,36px);font-weight:700;font-variant-numeric:tabular-nums;}
 
-  .weather-pages{width:100%;}
+  .weather-pages{position:relative;}
   .weather-page{
-    display:flex;align-items:center;gap:inherit;width:100%;
-    transition:opacity 0.3s ease;
+    position:absolute;top:0;left:0;
+    display:flex;align-items:center;gap:inherit;width:max-content;
+    opacity:0;pointer-events:none;
+    transition:opacity 0.6s ease;
   }
-  .weather-page[hidden]{display:none;}
+  .weather-page.active{opacity:1;pointer-events:auto;}
 
   .weather.hidden, .weather.loading .weather-pages{display:none;}
   .weather:not(.loading) .weather-status{display:none;}
@@ -261,8 +263,8 @@
   <div class="weather loading" id="weather">
     <div class="weather-status" id="weatherStatus">Finding your weather…</div>
 
-    <div class="weather-pages">
-      <div class="weather-page" id="pageCurrent">
+    <div class="weather-pages" id="weatherPages">
+      <div class="weather-page active" id="pageCurrent">
         <div class="weather-icon" id="weatherIcon"></div>
         <div class="weather-main">
           <div class="temp" id="temp">--°</div>
@@ -276,7 +278,7 @@
         </div>
       </div>
 
-      <div class="weather-page" id="pageHourly" hidden>
+      <div class="weather-page" id="pageHourly">
         <div class="hourly" id="hourly"></div>
       </div>
     </div>
@@ -458,6 +460,24 @@
   var currentPlaceEl = document.getElementById("currentPlace");
   var aqiPillEl = document.getElementById("aqiPill");
   var hourlyEl = document.getElementById("hourly");
+  var weatherPagesEl = document.getElementById("weatherPages");
+  var pageCurrent = document.getElementById("pageCurrent");
+  var pageHourly = document.getElementById("pageHourly");
+
+  // both pages are always laid out (absolutely, on top of each other) so they
+  // can cross-fade without the card resizing mid-transition; this measures
+  // their natural size and fixes the shared container to the larger of the two
+  function syncCardSize(){
+    var w = Math.max(pageCurrent.scrollWidth, pageHourly.scrollWidth);
+    var h = Math.max(pageCurrent.scrollHeight, pageHourly.scrollHeight);
+    if(w > 0) weatherPagesEl.style.width = w + "px";
+    if(h > 0) weatherPagesEl.style.height = h + "px";
+  }
+  var resizeTimer;
+  window.addEventListener("resize", function(){
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(syncCardSize, 150);
+  });
 
   function unitParams(){
     return state.units === "imperial"
@@ -483,12 +503,13 @@
   }
 
   function renderHourlyItems(items){
-    if(!items || !items.length){ hourlyEl.innerHTML = ""; return; }
+    if(!items || !items.length){ hourlyEl.innerHTML = ""; syncCardSize(); return; }
     hourlyEl.innerHTML = items.map(function(it){
       return '<div class="hourly-item"><div class="hr-time">' + hourLabel(it.time) + '</div>' +
         '<div class="hr-icon">' + iconForCode(it.code, it.isNight) + '</div>' +
         '<div class="hr-temp">' + it.temp + '</div></div>';
     }).join("");
+    syncCardSize();
   }
 
   var AQI_LEVELS = [
@@ -760,23 +781,15 @@
   });
 
   // ---------------- current / hourly panel switching ----------------
-  var pageCurrent = document.getElementById("pageCurrent");
-  var pageHourly = document.getElementById("pageHourly");
   var showingHourly = false;
 
   function swapWeatherPage(){
     if(weatherEl.classList.contains("loading")) return;
     if(!showingHourly && hourlyEl.children.length === 0) return; // nothing to switch to yet
 
-    var from = showingHourly ? pageHourly : pageCurrent;
-    var to = showingHourly ? pageCurrent : pageHourly;
-    from.style.opacity = "0";
-    setTimeout(function(){
-      from.hidden = true;
-      to.hidden = false;
-      requestAnimationFrame(function(){ to.style.opacity = "1"; });
-    }, 300);
     showingHourly = !showingHourly;
+    pageCurrent.classList.toggle("active", !showingHourly);
+    pageHourly.classList.toggle("active", showingHourly);
   }
 
   // ---------------- boot ----------------
