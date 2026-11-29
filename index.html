@@ -750,26 +750,10 @@
       });
   });
 
-  // ---------------- keep the screen awake ----------------
-  var wakeLock = null;
-  function requestWakeLock(){
-    if(!("wakeLock" in navigator)) return;
-    navigator.wakeLock.request("screen").then(function(lock){
-      wakeLock = lock;
-    }).catch(function(){ /* needs a user gesture on some browsers; retried on tap below */ });
-  }
-  document.addEventListener("visibilitychange", function(){
-    if(document.visibilityState === "visible") requestWakeLock();
-  });
-  document.addEventListener("click", function(){
-    if(!wakeLock) requestWakeLock();
-  }, { once: true });
-
   // ---------------- boot ----------------
   tickClock();
   setInterval(tickClock, 1000 * 15);
   initWeather();
-  requestWakeLock();
   setInterval(function(){
     if(state.location) fetchWeather(state.location, { silent: true });
   }, 1000 * 60 * 15);
