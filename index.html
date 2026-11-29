@@ -89,12 +89,13 @@
     margin-left:0.15em;
     vertical-align:0.22em;
   }
+  .time-block{display:flex;flex-direction:column;align-items:center;gap:0;}
   .date{
     font-size:clamp(25px,3.4vw,36px);
     font-weight:600;
     color:var(--fg-dim);
     letter-spacing:0.01em;
-    margin-top:-6px;
+    margin-top:clamp(-28px,-2.4vw,-14px);
   }
 
   .weather{
@@ -191,6 +192,11 @@
     background:var(--card);color:var(--fg);cursor:pointer;
   }
   .loc-note{font-size:14px;color:var(--fg-dim);margin-top:10px;line-height:1.5;}
+  .reload-btn{
+    font:inherit;font-size:16px;font-weight:600;
+    padding:9px 16px;border-radius:10px;border:1px solid var(--ring);
+    background:var(--card);color:var(--fg);cursor:pointer;
+  }
   .close-row{display:flex;justify-content:flex-end;margin-top:18px;}
   .close-row button{
     font:inherit;font-size:17px;font-weight:600;
@@ -215,8 +221,10 @@
 </div>
 
 <div class="screen">
-  <div class="clock" id="clock">--:--</div>
-  <div class="date" id="date">&nbsp;</div>
+  <div class="time-block">
+    <div class="clock" id="clock">--:--</div>
+    <div class="date" id="date">&nbsp;</div>
+  </div>
 
   <div class="weather loading" id="weather">
     <div class="weather-status" id="weatherStatus">Finding your weather…</div>
@@ -265,6 +273,11 @@
       <ul class="loc-results" id="locResults"></ul>
       <button type="button" id="useGeoBtn" style="align-self:flex-start;font:inherit;font-size:13px;font-weight:600;color:var(--accent);background:none;border:none;text-decoration:underline;cursor:pointer;padding:4px 0;">Use my current location</button>
       <div class="loc-note">Weather data from Open-Meteo. Location is stored only on this iPad, never sent anywhere but the weather lookup.</div>
+    </div>
+
+    <div class="row">
+      <label>App stuck or outdated?</label>
+      <button type="button" id="forceReloadBtn" class="reload-btn">Force reload</button>
     </div>
 
     <div class="close-row"><button type="button" id="closeSettings">Done</button></div>
@@ -581,6 +594,12 @@
     var b = e.target.closest("button"); if(!b) return;
     state.units = b.dataset.val; saveState(); syncSegControls();
     if(state.location) fetchWeather(state.location);
+  });
+
+  document.getElementById("forceReloadBtn").addEventListener("click", function(){
+    // bust Safari's standalone-app page cache, which otherwise can hold
+    // on to an old version after this artifact is republished
+    location.replace(location.pathname + "?r=" + Date.now());
   });
 
   document.getElementById("useGeoBtn").addEventListener("click", function(){
