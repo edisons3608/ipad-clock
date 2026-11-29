@@ -131,6 +131,32 @@
     text-align:left;
     font-variant-numeric:tabular-nums;
   }
+  .aqi-pill{
+    display:inline-flex;align-items:center;
+    margin-top:8px;
+    padding:4px 11px;border-radius:999px;
+    font-size:14px;font-weight:700;
+    color:#1a1200;
+  }
+  .aqi-pill[hidden]{display:none;}
+
+  .hourly{
+    display:flex;gap:clamp(14px,2vw,22px);
+    max-width:min(94vw,720px);
+    overflow-x:auto;
+    padding:2px 4px 6px;
+    scroll-snap-type:x proximity;
+  }
+  .hourly[hidden]{display:none;}
+  .hourly-item{
+    flex:none;min-width:68px;
+    display:flex;flex-direction:column;align-items:center;gap:7px;
+    scroll-snap-align:start;
+  }
+  .hr-time{font-size:15px;font-weight:600;color:var(--fg-dim);}
+  .hr-icon{width:36px;height:36px;}
+  .hr-temp{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;}
+
   .weather.hidden, .weather.loading .weather-loaded{display:none;}
   .weather:not(.loading) .weather-status{display:none;}
   .weather-status{font-size:21px;color:var(--fg-dim);}
@@ -235,6 +261,7 @@
         <div class="temp" id="temp">--°</div>
         <div class="condition" id="condition">—</div>
         <div class="place" id="place">—</div>
+        <div class="aqi-pill" id="aqiPill" hidden></div>
       </div>
       <div class="weather-extra">
         <div id="feelsLike">Feels like --°</div>
@@ -242,6 +269,8 @@
       </div>
     </div>
   </div>
+
+  <div class="hourly" id="hourly" hidden></div>
 </div>
 
 <div class="overlay" id="overlay">
@@ -417,6 +446,8 @@
   var feelsEl = document.getElementById("feelsLike");
   var hiLoEl = document.getElementById("hiLo");
   var currentPlaceEl = document.getElementById("currentPlace");
+  var aqiPillEl = document.getElementById("aqiPill");
+  var hourlyEl = document.getElementById("hourly");
 
   function unitParams(){
     return state.units === "imperial"
@@ -434,6 +465,53 @@
     return last.replace(/_/g, " ");
   }
 
+  function hourLabel(iso){
+    var d = new Date(iso);
+    if(state.hourFormat === "24") return pad(d.getHours()) + ":00";
+    var h = d.getHours() % 12; if(h === 0) h = 12;
+    return h + (d.getHours() >= 12 ? "PM" : "AM");
+  }
+
+  function renderHourlyItems(items){
+    if(!items || !items.length){ hourlyEl.hidden = true; hourlyEl.innerHTML = ""; return; }
+    hourlyEl.hidden = false;
+    hourlyEl.innerHTML = items.map(function(it){
+      return '<div class="hourly-item"><div class="hr-time">' + hourLabel(it.time) + '</div>' +
+        '<div class="hr-icon">' + iconForCode(it.code, it.isNight) + '</div>' +
+        '<div class="hr-temp">' + it.temp + '</div></div>';
+    }).join("");
+  }
+
+  var AQI_LEVELS = [
+    { max: 50, label: "Good", color: "#7fcf6b" },
+    { max: 100, label: "Moderate", color: "#e8d35b" },
+    { max: 150, label: "Unhealthy for sensitive groups", color: "#f0a93b" },
+    { max: 200, label: "Unhealthy", color: "#e8643b" },
+    { max: 300, label: "Very unhealthy", color: "#a85ad1" },
+    { max: Infinity, label: "Hazardous", color: "#7a2341" }
+  ];
+  function renderAqi(aqi){
+    if(aqi == null){ aqiPillEl.hidden = true; return; }
+    var level = AQI_LEVELS.filter(function(l){ return aqi <= l.max; })[0];
+    aqiPillEl.hidden = false;
+    aqiPillEl.textContent = "AQI " + Math.round(aqi) + " · " + level.label;
+    aqiPillEl.style.background = level.color;
+  }
+
+  function fetchAirQuality(loc){
+    var url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + loc.lat +
+      "&longitude=" + loc.lon + "&current=us_aqi&timezone=auto";
+    fetch(url).then(function(r){
+      if(!r.ok) throw new Error("air quality request failed");
+      return r.json();
+    }).then(function(data){
+      var aqi = data.current && data.current.us_aqi;
+      if(typeof aqi !== "number") return;
+      renderAqi(aqi);
+      if(state.weatherCache){ state.weatherCache.aqi = aqi; saveState(); }
+    }).catch(function(){ /* keep whatever is already shown */ });
+  }
+
   function paintCache(cache){
     sunTimes = { sunrise: new Date(cache.sunrise), sunset: new Date(cache.sunset) };
     applyDayNight(new Date(), new Date().getHours());
@@ -444,6 +522,8 @@
     currentPlaceEl.textContent = cache.label;
     feelsEl.textContent = cache.feels;
     hiLoEl.textContent = cache.hiLo;
+    renderHourlyItems(cache.hourly);
+    renderAqi(cache.aqi != null ? cache.aqi : null);
     weatherEl.classList.remove("loading");
   }
 
@@ -466,6 +546,8 @@
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat +
       "&longitude=" + loc.lon +
       "&current=temperature_2m,apparent_temperature,weather_code,is_day" +
+      "&hourly=temperature_2m,weather_code,is_day" +
+      "&forecast_days=2" +
       "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min" +
       "&timezone=auto&" + unitParams();
 
@@ -504,6 +586,22 @@
     feelsEl.textContent = "Feels like " + degSymbol(cur.apparent_temperature);
     hiLoEl.textContent = "H: " + degSymbol(daily.temperature_2m_max[0]) + "  L: " + degSymbol(daily.temperature_2m_min[0]);
 
+    var hourlyItems = [];
+    if(data.hourly){
+      var now = new Date();
+      var startIdx = data.hourly.time.findIndex(function(t){ return new Date(t) > now; });
+      if(startIdx < 0) startIdx = 0;
+      for(var i = startIdx; i < Math.min(startIdx + 6, data.hourly.time.length); i++){
+        hourlyItems.push({
+          time: data.hourly.time[i],
+          temp: degSymbol(data.hourly.temperature_2m[i]),
+          code: data.hourly.weather_code[i],
+          isNight: data.hourly.is_day[i] === 0
+        });
+      }
+    }
+    renderHourlyItems(hourlyItems);
+
     weatherEl.classList.remove("loading");
 
     state.location = { lat: loc.lat, lon: loc.lon, label: label, source: loc.source || "manual" };
@@ -517,9 +615,13 @@
       feels: feelsEl.textContent,
       hiLo: hiLoEl.textContent,
       sunrise: daily.sunrise[0],
-      sunset: daily.sunset[0]
+      sunset: daily.sunset[0],
+      hourly: hourlyItems,
+      aqi: state.weatherCache ? state.weatherCache.aqi : null
     };
     saveState();
+
+    fetchAirQuality(loc);
   }
 
   function useGeolocation(onFail, opts){
@@ -589,6 +691,7 @@
   document.getElementById("segHour").addEventListener("click", function(e){
     var b = e.target.closest("button"); if(!b) return;
     state.hourFormat = b.dataset.val; saveState(); syncSegControls(); tickClock();
+    if(state.weatherCache && state.weatherCache.hourly) renderHourlyItems(state.weatherCache.hourly);
   });
   document.getElementById("segUnit").addEventListener("click", function(e){
     var b = e.target.closest("button"); if(!b) return;
@@ -647,10 +750,26 @@
       });
   });
 
+  // ---------------- keep the screen awake ----------------
+  var wakeLock = null;
+  function requestWakeLock(){
+    if(!("wakeLock" in navigator)) return;
+    navigator.wakeLock.request("screen").then(function(lock){
+      wakeLock = lock;
+    }).catch(function(){ /* needs a user gesture on some browsers; retried on tap below */ });
+  }
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "visible") requestWakeLock();
+  });
+  document.addEventListener("click", function(){
+    if(!wakeLock) requestWakeLock();
+  }, { once: true });
+
   // ---------------- boot ----------------
   tickClock();
   setInterval(tickClock, 1000 * 15);
   initWeather();
+  requestWakeLock();
   setInterval(function(){
     if(state.location) fetchWeather(state.location, { silent: true });
   }, 1000 * 60 * 15);
